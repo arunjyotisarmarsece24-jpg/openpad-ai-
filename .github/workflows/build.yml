@@ -25,7 +25,7 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: android-debug-keystore-v1
-      - run: flutter create . --project-name openpad_ai
+      - run: flutter create . --project-name openpad_ai --no-pub
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
@@ -50,7 +50,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-      - run: flutter create . --project-name openpad_ai
+      - run: flutter create . --project-name openpad_ai --no-pub
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign
       - name: Package unsigned IPA for iPad
