@@ -30,6 +30,13 @@ jobs:
         with:
           name: openpad-ai-android-apk
           path: openpad-ai-android.apk
+      - name: Publish Android APK to Latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: OpenPad AI (Latest Build)
+          body: Direct downloads for Android (.apk) and iPad (.ipa).
+          files: openpad-ai-android.apk
 
   build-ipad-ios:
     runs-on: macos-latest
@@ -50,20 +57,10 @@ jobs:
         with:
           name: openpad-ai-ipad-ipa
           path: openpad-ai-ipad-unsigned.ipa
-
-  publish-release:
-    needs: [ build-android, build-ipad-ios ]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-      - name: Publish Direct Download Release
+      - name: Publish iPad IPA to Latest Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: OpenPad AI (Latest Build)
           body: Direct downloads for Android (.apk) and iPad (.ipa).
-          files: |
-            dist/openpad-ai-android-apk/openpad-ai-android.apk
-            dist/openpad-ai-ipad-ipa/openpad-ai-ipad-unsigned.ipa
+          files: openpad-ai-ipad-unsigned.ipa
