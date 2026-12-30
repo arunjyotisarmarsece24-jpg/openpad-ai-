@@ -29,4 +29,4 @@ Write naturally with your stylus or finger, circle any word to search with AI or
 ---
 
 ## Copyright
-© 2026 Arunjyoti Sarma. All rights reserved.
+© 2026 Arunjyoti Sarma and Updesh Kumar. All rights reserved.
