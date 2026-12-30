@@ -17,6 +17,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+      - run: flutter create . --project-name openpad_ai
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter build apk --release
@@ -32,6 +33,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+      - run: flutter create . --project-name openpad_ai
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign
       - name: Package unsigned IPA for sideloading / AltStore / TestFlight prep
