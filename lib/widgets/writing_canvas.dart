@@ -10,6 +10,7 @@ class WritingCanvasPainter extends CustomPainter {
     required this.activeStrokeWidth,
     required this.isCircleMode,
     required this.selectionBounds,
+    this.showRuledLines = true,
   });
 
   final List<InkStroke> strokes;
@@ -18,16 +19,19 @@ class WritingCanvasPainter extends CustomPainter {
   final double activeStrokeWidth;
   final bool isCircleMode;
   final Rect? selectionBounds;
+  final bool showRuledLines;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Subtle ruled notebook lines.
-    final linePaint = Paint()
-      ..color = const Color(0xFFE2E8F0)
-      ..strokeWidth = 1.0;
-    const double lineSpacing = 36.0;
-    for (double y = lineSpacing; y < size.height; y += lineSpacing) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+    if (showRuledLines) {
+      // Subtle ruled notebook lines.
+      final linePaint = Paint()
+        ..color = const Color(0xFFE2E8F0)
+        ..strokeWidth = 1.0;
+      const double lineSpacing = 36.0;
+      for (double y = lineSpacing; y < size.height; y += lineSpacing) {
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+      }
     }
 
     // Saved vector strokes.

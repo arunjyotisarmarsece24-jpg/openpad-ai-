@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 /// A single continuous stylus/finger ink stroke stored as vector points.
@@ -41,18 +42,40 @@ class InkStroke {
   }
 }
 
-/// A single notebook page holding its own strokes and hidden paperclip notes.
+/// A draggable, compact short-note capsule placed anywhere on a page or PDF.
+class NoteCapsule {
+  NoteCapsule({
+    required this.id,
+    required this.position,
+    required this.title,
+    this.body = '',
+    this.color = const Color(0xFFEDE9FE),
+  });
+
+  final String id;
+  Offset position;
+  String title;
+  String body;
+  Color color;
+}
+
+/// A single notebook page (blank or imported PDF page) with strokes, paperclips, and capsules.
 class PadPage {
   PadPage({
     required this.id,
     List<InkStroke>? strokes,
     List<PaperclipWord>? paperclips,
+    List<NoteCapsule>? capsules,
+    this.backgroundImageBytes,
   })  : strokes = strokes ?? [],
-        paperclips = paperclips ?? [];
+        paperclips = paperclips ?? [],
+        capsules = capsules ?? [];
 
   final String id;
   final List<InkStroke> strokes;
   final List<PaperclipWord> paperclips;
+  final List<NoteCapsule> capsules;
+  final Uint8List? backgroundImageBytes;
 }
 
 /// A circled/recognized word group that can hold a hidden paperclip note & AI link.

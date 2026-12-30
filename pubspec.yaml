@@ -1,7 +1,7 @@
 name: openpad_ai
-description: 100% free, ad-supported AI writing pad with circle-to-AI and hidden paperclip notes.
+description: 100% free, ad-supported AI writing pad with circle-to-AI, hidden paperclip notes, capsules, and PDF editing.
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -10,14 +10,9 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
-
-  # Uncomment these when ready to enable native plugins after `flutter create .`:
-  # google_mobile_ads: ^5.1.0          # Banner & Rewarded Ads (AdMob)
-  # google_mlkit_digital_ink: ^0.13.0   # Free offline handwriting recognition
-  # google_fonts: ^6.2.1                # Commercial-safe SIL OFL print fonts
-  # url_launcher: ^6.3.0                # Open AI search links in browser
-  # pdf: ^3.11.1                        # Export Print Mode to PDF
-  # printing: ^5.13.2                   # Print directly from iPad / Android
+  file_picker: ^8.1.2
+  pdf: ^3.11.1
+  printing: ^5.13.4
 
 dev_dependencies:
   flutter_test:

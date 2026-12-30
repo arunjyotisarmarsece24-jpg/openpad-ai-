@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import '../models/note_models.dart';
 import '../services/ad_service.dart';
 import '../services/handwriting_service.dart';
+import '../services/pdf_service.dart';
 import '../services/update_service.dart';
 import '../utils/circle_detector.dart';
+import '../widgets/capsule_dialog.dart';
 import '../widgets/paperclip_popover.dart';
 import '../widgets/writing_canvas.dart';
 
-enum PadTool { pen, circleToAI, eraser }
+enum PadTool { pen, circleToAI, capsule, eraser }
 
 class PadScreen extends StatefulWidget {
   const PadScreen({super.key});
@@ -19,8 +21,9 @@ class PadScreen extends StatefulWidget {
 class _PadScreenState extends State<PadScreen> {
   final HandwritingService _handwritingService = HandwritingService();
   final UpdateService _updateService = UpdateService();
+  final PdfService _pdfService = PdfService();
 
-  // Unlimited pages support.
+  // Unlimited pages support (blank or imported PDF pages).
   final List<PadPage> _pages = [PadPage(id: 'page_1')];
   int _currentPageIndex = 0;
 
@@ -37,6 +40,7 @@ class _PadScreenState extends State<PadScreen> {
   static const List<double> _thicknessPresets = [1.8, 3.2, 5.5, 9.0];
 
   bool _isPrintMode = false;
+  bool _isBusyPdf = false;
   PrintFontOption _selectedFont = PrintFontOption.sansClean;
 
   CircleSelectionResult? _pendingSelection;
@@ -46,6 +50,7 @@ class _PadScreenState extends State<PadScreen> {
   PadPage get _currentPage => _pages[_currentPageIndex];
   List<InkStroke> get _strokes => _currentPage.strokes;
   List<PaperclipWord> get _paperclips => _currentPage.paperclips;
+  List<NoteCapsule> get _capsules => _currentPage.capsules;
 
   @override
   void initState() {
@@ -102,6 +107,51 @@ class _PadScreenState extends State<PadScreen> {
     }
   }
 
+  Future<void> _importPdf() async {
+    setState(() => _isBusyPdf = true);
+    try {
+      final importedPages = await _pdfService.importPdfPages();
+      if (!mounted) return;
+      if (importedPages.isEmpty) return;
+
+      setState(() {
+        final insertAt = _pages.length;
+        _pages.addAll(importedPages);
+        _currentPageIndex = insertAt;
+        _pendingSelection = null;
+        _isPrintMode = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Imported ${importedPages.length} PDF page(s). Draw or drop capsules on top!',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not import PDF: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _isBusyPdf = false);
+    }
+  }
+
+  Future<void> _exportPdf() async {
+    setState(() => _isBusyPdf = true);
+    try {
+      await _pdfService.exportPagesToPdf(_pages);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not export PDF: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _isBusyPdf = false);
+    }
+  }
+
   void _addNewPage() {
     setState(() {
       _pages.add(
@@ -134,8 +184,43 @@ class _PadScreenState extends State<PadScreen> {
     });
   }
 
+  void _onTapCanvas(TapUpDetails details) {
+    if (_isPrintMode || _tool != PadTool.capsule) return;
+
+    final newCapsule = NoteCapsule(
+      id: 'cap_${DateTime.now().microsecondsSinceEpoch}',
+      position: details.localPosition,
+      title: 'Quick Note',
+    );
+    _editCapsule(newCapsule, isNew: true);
+  }
+
+  void _editCapsule(NoteCapsule capsule, {bool isNew = false}) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => CapsuleDialog(
+        capsule: capsule,
+        onSave: (title, body, color) {
+          setState(() {
+            capsule.title = title;
+            capsule.body = body;
+            capsule.color = color;
+            if (isNew) {
+              _capsules.add(capsule);
+            }
+          });
+        },
+        onDelete: () {
+          setState(() {
+            _capsules.removeWhere((c) => c.id == capsule.id);
+          });
+        },
+      ),
+    );
+  }
+
   void _onPanStart(DragStartDetails details) {
-    if (_isPrintMode) return;
+    if (_isPrintMode || _tool == PadTool.capsule) return;
     setState(() {
       _pendingSelection = null;
       _activePoints
@@ -145,7 +230,7 @@ class _PadScreenState extends State<PadScreen> {
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
-    if (_isPrintMode) return;
+    if (_isPrintMode || _tool == PadTool.capsule) return;
     final pos = details.localPosition;
 
     if (_tool == PadTool.eraser) {
@@ -161,7 +246,10 @@ class _PadScreenState extends State<PadScreen> {
   }
 
   Future<void> _onPanEnd(DragEndDetails details) async {
-    if (_isPrintMode || _tool == PadTool.eraser || _activePoints.isEmpty) {
+    if (_isPrintMode ||
+        _tool == PadTool.eraser ||
+        _tool == PadTool.capsule ||
+        _activePoints.isEmpty) {
       _activePoints.clear();
       return;
     }
@@ -169,7 +257,6 @@ class _PadScreenState extends State<PadScreen> {
     final pointsCopy = List<Offset>.from(_activePoints);
     _activePoints.clear();
 
-    // Trigger Circle-to-Action when in Circle Mode OR when user draws a closed loop.
     final isLoop = _tool == PadTool.circleToAI ||
         CircleDetector.isClosedLoop(pointsCopy);
 
@@ -192,7 +279,6 @@ class _PadScreenState extends State<PadScreen> {
       }
     }
 
-    // Otherwise save as a normal ink stroke.
     setState(() {
       _strokes.add(
         InkStroke(
@@ -313,13 +399,22 @@ class _PadScreenState extends State<PadScreen> {
               label: const Text('Paste'),
               onPressed: _pasteClipboard,
             ),
+          IconButton(
+            tooltip: 'Import PDF to Edit',
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            onPressed: _isBusyPdf ? null : _importPdf,
+          ),
+          IconButton(
+            tooltip: 'Export / Share Edited PDF',
+            icon: const Icon(Icons.ios_share),
+            onPressed: _isBusyPdf ? null : _exportPdf,
+          ),
           FilterChip(
-            label: Text(_isPrintMode ? 'Print View' : 'Ink View'),
-            avatar: Icon(_isPrintMode ? Icons.print : Icons.draw, size: 18),
+            label: Text(_isPrintMode ? 'Print' : 'Ink'),
+            avatar: Icon(_isPrintMode ? Icons.print : Icons.draw, size: 16),
             selected: _isPrintMode,
             onSelected: (val) => setState(() => _isPrintMode = val),
           ),
-          const SizedBox(width: 6),
           if (_isPrintMode)
             DropdownButton<PrintFontOption>(
               value: _selectedFont,
@@ -345,6 +440,7 @@ class _PadScreenState extends State<PadScreen> {
               setState(() {
                 _strokes.clear();
                 _paperclips.clear();
+                _capsules.clear();
                 _pendingSelection = null;
               });
             },
@@ -355,11 +451,22 @@ class _PadScreenState extends State<PadScreen> {
         children: [
           _buildToolbar(),
           _buildPageBar(),
+          if (_isBusyPdf) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: Stack(
               children: [
+                // Optional imported PDF page background
+                if (!_isPrintMode && _currentPage.backgroundImageBytes != null)
+                  Positioned.fill(
+                    child: Image.memory(
+                      _currentPage.backgroundImageBytes!,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+
                 if (!_isPrintMode)
                   GestureDetector(
+                    onTapUp: _onTapCanvas,
                     onPanStart: _onPanStart,
                     onPanUpdate: _onPanUpdate,
                     onPanEnd: _onPanEnd,
@@ -372,11 +479,72 @@ class _PadScreenState extends State<PadScreen> {
                         activeStrokeWidth: _penWidth,
                         isCircleMode: _tool == PadTool.circleToAI,
                         selectionBounds: _pendingSelection?.selectionBounds,
+                        showRuledLines: _currentPage.backgroundImageBytes == null,
                       ),
                     ),
                   )
                 else
                   _buildPrintPreview(),
+
+                // Draggable Short Note Capsules
+                ..._capsules.map((cap) {
+                  return Positioned(
+                    left: cap.position.dx,
+                    top: cap.position.dy,
+                    child: GestureDetector(
+                      onTap: () => _editCapsule(cap),
+                      onPanUpdate: (details) {
+                        setState(() {
+                          cap.position += details.delta;
+                        });
+                      },
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 190),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cap.color,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: Colors.deepPurple.shade300,
+                            width: 1.2,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black26,
+                              blurRadius: 4,
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.sticky_note_2_outlined,
+                              size: 15,
+                              color: Colors.deepPurple,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                cap.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
 
                 // Collapsed Paperclip Stickers (notes stay hidden until tapped!)
                 ..._paperclips.map((word) {
@@ -499,17 +667,22 @@ class _PadScreenState extends State<PadScreen> {
               segments: const [
                 ButtonSegment(
                   value: PadTool.pen,
-                  icon: Icon(Icons.edit, size: 18),
+                  icon: Icon(Icons.edit, size: 17),
                   label: Text('Write'),
                 ),
                 ButtonSegment(
                   value: PadTool.circleToAI,
-                  icon: Icon(Icons.gesture, size: 18),
+                  icon: Icon(Icons.gesture, size: 17),
                   label: Text('Circle'),
                 ),
                 ButtonSegment(
+                  value: PadTool.capsule,
+                  icon: Icon(Icons.sticky_note_2_outlined, size: 17),
+                  label: Text('Capsule'),
+                ),
+                ButtonSegment(
                   value: PadTool.eraser,
-                  icon: Icon(Icons.auto_fix_normal, size: 18),
+                  icon: Icon(Icons.auto_fix_normal, size: 17),
                   label: Text('Erase'),
                 ),
               ],
@@ -645,9 +818,9 @@ class _PadScreenState extends State<PadScreen> {
           ),
           const Divider(),
           const SizedBox(height: 12),
-          if (_paperclips.isEmpty)
+          if (_paperclips.isEmpty && _capsules.isEmpty)
             Text(
-              'Circle any handwritten word to detect it and convert it into clean, printable text here.',
+              'Circle any handwritten word or add a Capsule to see clean, printable notes here.',
               style: TextStyle(
                 fontFamily: _selectedFont.fontFamily,
                 fontStyle: _selectedFont.fontStyle,
@@ -658,20 +831,37 @@ class _PadScreenState extends State<PadScreen> {
             Wrap(
               spacing: 10,
               runSpacing: 10,
-              children: _paperclips.map((word) {
-                return ActionChip(
-                  avatar: const Icon(Icons.attach_file, size: 16),
-                  label: Text(
-                    word.recognizedText,
-                    style: TextStyle(
-                      fontFamily: _selectedFont.fontFamily,
-                      fontStyle: _selectedFont.fontStyle,
-                      fontSize: 18,
+              children: [
+                ..._paperclips.map((word) {
+                  return ActionChip(
+                    avatar: const Icon(Icons.attach_file, size: 16),
+                    label: Text(
+                      word.recognizedText,
+                      style: TextStyle(
+                        fontFamily: _selectedFont.fontFamily,
+                        fontStyle: _selectedFont.fontStyle,
+                        fontSize: 18,
+                      ),
                     ),
-                  ),
-                  onPressed: () => _openPaperclip(word),
-                );
-              }).toList(),
+                    onPressed: () => _openPaperclip(word),
+                  );
+                }),
+                ..._capsules.map((cap) {
+                  return ActionChip(
+                    avatar: const Icon(Icons.sticky_note_2_outlined, size: 16),
+                    backgroundColor: cap.color,
+                    label: Text(
+                      cap.body.isEmpty ? cap.title : '${cap.title}: ${cap.body}',
+                      style: TextStyle(
+                        fontFamily: _selectedFont.fontFamily,
+                        fontStyle: _selectedFont.fontStyle,
+                        fontSize: 16,
+                      ),
+                    ),
+                    onPressed: () => _editCapsule(cap),
+                  );
+                }),
+              ],
             ),
         ],
       ),
