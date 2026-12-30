@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
@@ -22,10 +25,11 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - run: flutter build apk --release
+      - run: cp build/app/outputs/flutter-apk/app-release.apk openpad-ai-android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: openpad-ai-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: openpad-ai-android.apk
 
   build-ipad-ios:
     runs-on: macos-latest
@@ -37,7 +41,7 @@ jobs:
       - run: flutter create . --project-name openpad_ai
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign
-      - name: Package unsigned IPA for sideloading / AltStore / TestFlight prep
+      - name: Package unsigned IPA for iPad
         run: |
           mkdir -p Payload
           cp -r build/ios/iphoneos/Runner.app Payload/
@@ -46,3 +50,20 @@ jobs:
         with:
           name: openpad-ai-ipad-ipa
           path: openpad-ai-ipad-unsigned.ipa
+
+  publish-release:
+    needs: [ build-android, build-ipad-ios ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Publish Direct Download Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: OpenPad AI (Latest Build)
+          body: Direct downloads for Android (.apk) and iPad (.ipa).
+          files: |
+            dist/openpad-ai-android-apk/openpad-ai-android.apk
+            dist/openpad-ai-ipad-ipa/openpad-ai-ipad-unsigned.ipa
