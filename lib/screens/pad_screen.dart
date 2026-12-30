@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/note_models.dart';
 import '../services/ad_service.dart';
 import '../services/handwriting_service.dart';
+import '../services/update_service.dart';
 import '../utils/circle_detector.dart';
 import '../widgets/paperclip_popover.dart';
 import '../widgets/writing_canvas.dart';
@@ -17,6 +18,7 @@ class PadScreen extends StatefulWidget {
 
 class _PadScreenState extends State<PadScreen> {
   final HandwritingService _handwritingService = HandwritingService();
+  final UpdateService _updateService = UpdateService();
 
   // Unlimited pages support.
   final List<PadPage> _pages = [PadPage(id: 'page_1')];
@@ -44,6 +46,61 @@ class _PadScreenState extends State<PadScreen> {
   PadPage get _currentPage => _pages[_currentPageIndex];
   List<InkStroke> get _strokes => _currentPage.strokes;
   List<PaperclipWord> get _paperclips => _currentPage.paperclips;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkForUpdates(silent: true);
+  }
+
+  Future<void> _checkForUpdates({bool silent = false}) async {
+    final info = await _updateService.fetchLatestRelease();
+    if (!mounted) return;
+    if (info == null) {
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not check updates right now.')),
+        );
+      }
+      return;
+    }
+    if (!silent) {
+      showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('App Update'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Latest Build: ${info.releaseName}'),
+              if (info.publishedAt.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text('Published: ${info.publishedAt}',
+                    style: Theme.of(context).textTheme.bodySmall),
+              ],
+              const SizedBox(height: 10),
+              const Text('Copy or open this link to download the latest APK:'),
+              const SizedBox(height: 6),
+              SelectableText(
+                info.downloadUrl,
+                style: const TextStyle(
+                  color: Colors.blue,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
 
   void _addNewPage() {
     setState(() {
@@ -276,6 +333,11 @@ class _PadScreenState extends State<PadScreen> {
                 if (val != null) setState(() => _selectedFont = val);
               },
             ),
+          IconButton(
+            tooltip: 'Check for App Updates',
+            icon: const Icon(Icons.system_update_outlined),
+            onPressed: () => _checkForUpdates(silent: false),
+          ),
           IconButton(
             tooltip: 'Clear Current Page',
             icon: const Icon(Icons.delete_sweep_outlined),
