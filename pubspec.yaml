@@ -10,9 +10,9 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
-  file_picker: ^10.3.11
-  pdf: ^3.11.3
-  printing: ^5.14.3
+  file_picker: '>=8.1.2 <11.0.0'
+  pdf: '>=3.11.1 <4.0.0'
+  printing: '>=5.13.4 <6.0.0'
 
 dev_dependencies:
   flutter_test:
