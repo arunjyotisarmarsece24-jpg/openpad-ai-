@@ -5,6 +5,24 @@ An open, copyright-safe, cross-platform writing pad designed for **iPad (`.ipa`)
 
 ---
 
+## How to Download & Install
+
+### Option 1: Download Ready-to-Install App Builds (No Coding Needed)
+Every push to this repository automatically builds both Android and iPad packages via GitHub Actions:
+1. Open the **[Actions](../../actions)** tab at the top of this GitHub repository.
+2. Click the latest **Build OpenPad AI (Android APK & iPad IPA)** workflow run.
+3. Scroll down to **Artifacts** and download:
+   * **`openpad-ai-android-apk`** — Unzip and install `app-release.apk` on any Android tablet or phone.
+   * **`openpad-ai-ipad-ipa`** — Unzip `openpad-ai-ipad-unsigned.ipa` and install on iPad via AltStore / Sideloadly (or sign for TestFlight / App Store).
+
+### Option 2: Clone Source Code
+```bash
+git clone https://github.com/arunjyotisarmarsece24-jpg/openpad-ai-.git
+cd openpad-ai-
+```
+
+---
+
 ## Core Features
 1. **Smooth Vector Writing Pad:** Pressure/velocity-ready ink strokes stored as vector paths (infinite zoom, zero pixelation).
 2. **Circle-to-Action:** Circle any handwritten word to open a floating action bar:
