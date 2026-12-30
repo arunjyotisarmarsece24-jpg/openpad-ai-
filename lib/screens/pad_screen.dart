@@ -17,13 +17,22 @@ class PadScreen extends StatefulWidget {
 
 class _PadScreenState extends State<PadScreen> {
   final HandwritingService _handwritingService = HandwritingService();
-  final List<InkStroke> _strokes = [];
-  final List<PaperclipWord> _paperclips = [];
+
+  // Unlimited pages support.
+  final List<PadPage> _pages = [PadPage(id: 'page_1')];
+  int _currentPageIndex = 0;
+
+  // Cross-page lasso clipboard for Cut / Copy / Paste.
+  List<InkStroke> _clipboardStrokes = [];
+  int _pasteCount = 0;
+
   final List<Offset> _activePoints = [];
 
   PadTool _tool = PadTool.pen;
   Color _penColor = Colors.black87;
-  final double _penWidth = 3.2;
+  double _penWidth = 3.2;
+
+  static const List<double> _thicknessPresets = [1.8, 3.2, 5.5, 9.0];
 
   bool _isPrintMode = false;
   PrintFontOption _selectedFont = PrintFontOption.sansClean;
@@ -31,6 +40,42 @@ class _PadScreenState extends State<PadScreen> {
   CircleSelectionResult? _pendingSelection;
   String _recognizedPreview = '';
   bool _isRecognizing = false;
+
+  PadPage get _currentPage => _pages[_currentPageIndex];
+  List<InkStroke> get _strokes => _currentPage.strokes;
+  List<PaperclipWord> get _paperclips => _currentPage.paperclips;
+
+  void _addNewPage() {
+    setState(() {
+      _pages.add(
+        PadPage(id: 'page_${DateTime.now().microsecondsSinceEpoch}'),
+      );
+      _currentPageIndex = _pages.length - 1;
+      _pendingSelection = null;
+      _activePoints.clear();
+    });
+  }
+
+  void _goToPage(int index) {
+    if (index < 0 || index >= _pages.length) return;
+    setState(() {
+      _currentPageIndex = index;
+      _pendingSelection = null;
+      _activePoints.clear();
+    });
+  }
+
+  void _deleteCurrentPage() {
+    if (_pages.length <= 1) return;
+    setState(() {
+      _pages.removeAt(_currentPageIndex);
+      if (_currentPageIndex >= _pages.length) {
+        _currentPageIndex = _pages.length - 1;
+      }
+      _pendingSelection = null;
+      _activePoints.clear();
+    });
+  }
 
   void _onPanStart(DragStartDetails details) {
     if (_isPrintMode) return;
@@ -67,7 +112,7 @@ class _PadScreenState extends State<PadScreen> {
     final pointsCopy = List<Offset>.from(_activePoints);
     _activePoints.clear();
 
-    // Trigger Circle-to-AI when in Circle Mode OR when user draws a closed loop.
+    // Trigger Circle-to-Action when in Circle Mode OR when user draws a closed loop.
     final isLoop = _tool == PadTool.circleToAI ||
         CircleDetector.isClosedLoop(pointsCopy);
 
@@ -103,6 +148,55 @@ class _PadScreenState extends State<PadScreen> {
     });
   }
 
+  void _copySelection({required bool cut}) {
+    final selection = _pendingSelection;
+    if (selection == null) return;
+
+    final selectedIds = selection.enclosedStrokes.map((s) => s.id).toSet();
+    final copied = selection.enclosedStrokes
+        .map((s) => s.copyWithOffset(s.id, Offset.zero))
+        .toList();
+
+    setState(() {
+      _clipboardStrokes = copied;
+      _pasteCount = 0;
+      if (cut) {
+        _strokes.removeWhere((s) => selectedIds.contains(s.id));
+        _paperclips.removeWhere(
+          (p) => p.strokeIds.any((id) => selectedIds.contains(id)),
+        );
+      }
+      _pendingSelection = null;
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 2),
+        content: Text(
+          cut
+              ? 'Cut ${copied.length} stroke(s). Tap Paste on any page.'
+              : 'Copied ${copied.length} stroke(s). Tap Paste on any page.',
+        ),
+      ),
+    );
+  }
+
+  void _pasteClipboard() {
+    if (_clipboardStrokes.isEmpty || _isPrintMode) return;
+    _pasteCount += 1;
+    final offset = Offset(18.0 * _pasteCount, 18.0 * _pasteCount);
+    final baseId = DateTime.now().microsecondsSinceEpoch;
+
+    setState(() {
+      for (int i = 0; i < _clipboardStrokes.length; i++) {
+        _strokes.add(
+          _clipboardStrokes[i].copyWithOffset('${baseId}_$i', offset),
+        );
+      }
+      _pendingSelection = null;
+    });
+  }
+
   Future<void> _attachPaperclip({required bool withAI}) async {
     final selection = _pendingSelection;
     if (selection == null) return;
@@ -131,7 +225,6 @@ class _PadScreenState extends State<PadScreen> {
       _pendingSelection = null;
     });
 
-    // Immediately open the popover so the user can type their note or view AI.
     _openPaperclip(newWord);
   }
 
@@ -157,14 +250,19 @@ class _PadScreenState extends State<PadScreen> {
       appBar: AppBar(
         title: const Text('OpenPad AI'),
         actions: [
-          // Toggle between Handwriting Ink and Clean Print Mode.
+          if (_clipboardStrokes.isNotEmpty && !_isPrintMode)
+            TextButton.icon(
+              icon: const Icon(Icons.paste, size: 18),
+              label: const Text('Paste'),
+              onPressed: _pasteClipboard,
+            ),
           FilterChip(
             label: Text(_isPrintMode ? 'Print View' : 'Ink View'),
             avatar: Icon(_isPrintMode ? Icons.print : Icons.draw, size: 18),
             selected: _isPrintMode,
             onSelected: (val) => setState(() => _isPrintMode = val),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           if (_isPrintMode)
             DropdownButton<PrintFontOption>(
               value: _selectedFont,
@@ -179,7 +277,7 @@ class _PadScreenState extends State<PadScreen> {
               },
             ),
           IconButton(
-            tooltip: 'Clear Page',
+            tooltip: 'Clear Current Page',
             icon: const Icon(Icons.delete_sweep_outlined),
             onPressed: () {
               setState(() {
@@ -193,9 +291,8 @@ class _PadScreenState extends State<PadScreen> {
       ),
       body: Column(
         children: [
-          // Compact writing toolbar
           _buildToolbar(),
-          // Main Writing Pad Area
+          _buildPageBar(),
           Expanded(
             child: Stack(
               children: [
@@ -252,11 +349,11 @@ class _PadScreenState extends State<PadScreen> {
                   );
                 }),
 
-                // Floating Circle-to-AI Action Pill
+                // Floating Circle Action Pill: AI Search, Paperclip, Cut, Copy
                 if (_pendingSelection != null)
                   Positioned(
                     left: _pendingSelection!.selectionBounds.left
-                        .clamp(12.0, 260.0),
+                        .clamp(12.0, 120.0),
                     top: (_pendingSelection!.selectionBounds.bottom + 8)
                         .clamp(12.0, 500.0),
                     child: Material(
@@ -265,39 +362,54 @@ class _PadScreenState extends State<PadScreen> {
                       color: Colors.white,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
+                          horizontal: 8,
+                          vertical: 4,
                         ),
                         child: _isRecognizing
-                            ? const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  ),
-                                  SizedBox(width: 8),
-                                  Text('Detecting word...'),
-                                ],
+                            ? const Padding(
+                                padding: EdgeInsets.all(6),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    ),
+                                    SizedBox(width: 8),
+                                    Text('Detecting word...'),
+                                  ],
+                                ),
                               )
-                            : Row(
-                                mainAxisSize: MainAxisSize.min,
+                            : Wrap(
+                                spacing: 2,
                                 children: [
                                   TextButton.icon(
                                     icon: const Icon(Icons.auto_awesome,
-                                        size: 18),
-                                    label: const Text('Search with AI'),
+                                        size: 17),
+                                    label: const Text('AI Search'),
                                     onPressed: () =>
                                         _attachPaperclip(withAI: true),
                                   ),
                                   TextButton.icon(
                                     icon: const Icon(Icons.attach_file,
-                                        size: 18),
-                                    label: const Text('Paperclip Note'),
+                                        size: 17),
+                                    label: const Text('Paperclip'),
                                     onPressed: () =>
                                         _attachPaperclip(withAI: false),
+                                  ),
+                                  TextButton.icon(
+                                    icon: const Icon(Icons.content_cut,
+                                        size: 17),
+                                    label: const Text('Cut'),
+                                    onPressed: () => _copySelection(cut: true),
+                                  ),
+                                  TextButton.icon(
+                                    icon: const Icon(Icons.content_copy,
+                                        size: 17),
+                                    label: const Text('Copy'),
+                                    onPressed: () => _copySelection(cut: false),
                                   ),
                                 ],
                               ),
@@ -307,7 +419,6 @@ class _PadScreenState extends State<PadScreen> {
               ],
             ),
           ),
-          // Non-intrusive ad slot at the very bottom
           const AdBannerSlot(),
         ],
       ),
@@ -316,52 +427,145 @@ class _PadScreenState extends State<PadScreen> {
 
   Widget _buildToolbar() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       color: Colors.white,
-      child: Row(
-        children: [
-          SegmentedButton<PadTool>(
-            segments: const [
-              ButtonSegment(
-                value: PadTool.pen,
-                icon: Icon(Icons.edit, size: 18),
-                label: Text('Write'),
-              ),
-              ButtonSegment(
-                value: PadTool.circleToAI,
-                icon: Icon(Icons.gesture, size: 18),
-                label: Text('Circle AI'),
-              ),
-              ButtonSegment(
-                value: PadTool.eraser,
-                icon: Icon(Icons.auto_fix_normal, size: 18),
-                label: Text('Erase'),
-              ),
-            ],
-            selected: {_tool},
-            onSelectionChanged: (set) => setState(() => _tool = set.first),
-          ),
-          const Spacer(),
-          for (final c in [Colors.black87, Colors.indigo, Colors.teal, Colors.redAccent])
-            GestureDetector(
-              onTap: () => setState(() {
-                _penColor = c;
-                _tool = PadTool.pen;
-              }),
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: c,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: _penColor == c ? Colors.amber : Colors.transparent,
-                    width: 2.5,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            SegmentedButton<PadTool>(
+              segments: const [
+                ButtonSegment(
+                  value: PadTool.pen,
+                  icon: Icon(Icons.edit, size: 18),
+                  label: Text('Write'),
+                ),
+                ButtonSegment(
+                  value: PadTool.circleToAI,
+                  icon: Icon(Icons.gesture, size: 18),
+                  label: Text('Circle'),
+                ),
+                ButtonSegment(
+                  value: PadTool.eraser,
+                  icon: Icon(Icons.auto_fix_normal, size: 18),
+                  label: Text('Erase'),
+                ),
+              ],
+              selected: {_tool},
+              onSelectionChanged: (set) => setState(() => _tool = set.first),
+            ),
+            const SizedBox(width: 12),
+            // Pencil Thickness Presets
+            for (final w in _thicknessPresets)
+              Tooltip(
+                message: 'Thickness ${w.toStringAsFixed(1)}',
+                child: GestureDetector(
+                  onTap: () => setState(() {
+                    _penWidth = w;
+                    _tool = PadTool.pen;
+                  }),
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: _penWidth == w
+                          ? Colors.deepPurple.withValues(alpha: 0.14)
+                          : Colors.transparent,
+                      border: Border.all(
+                        color: _penWidth == w
+                            ? Colors.deepPurple
+                            : Colors.grey.shade300,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Container(
+                      width: (w + 2).clamp(4.0, 14.0),
+                      height: (w + 2).clamp(4.0, 14.0),
+                      decoration: BoxDecoration(
+                        color: _penColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
                   ),
                 ),
               ),
+            const SizedBox(width: 10),
+            // Ink Color Presets
+            for (final c in [
+              Colors.black87,
+              Colors.indigo,
+              Colors.teal,
+              Colors.redAccent,
+            ])
+              GestureDetector(
+                onTap: () => setState(() {
+                  _penColor = c;
+                  _tool = PadTool.pen;
+                }),
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: c,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: _penColor == c ? Colors.amber : Colors.transparent,
+                      width: 2.5,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPageBar() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3F4F6),
+        border: Border(
+          top: BorderSide(color: Colors.grey.shade300),
+          bottom: BorderSide(color: Colors.grey.shade300),
+        ),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Previous Page',
+            icon: const Icon(Icons.chevron_left),
+            onPressed: _currentPageIndex > 0
+                ? () => _goToPage(_currentPageIndex - 1)
+                : null,
+          ),
+          Text(
+            'Page ${_currentPageIndex + 1} / ${_pages.length}',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          IconButton(
+            tooltip: 'Next Page',
+            icon: const Icon(Icons.chevron_right),
+            onPressed: _currentPageIndex < _pages.length - 1
+                ? () => _goToPage(_currentPageIndex + 1)
+                : null,
+          ),
+          const Spacer(),
+          if (_pages.length > 1)
+            IconButton(
+              tooltip: 'Delete Current Page',
+              icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+              onPressed: _deleteCurrentPage,
             ),
+          FilledButton.tonalIcon(
+            icon: const Icon(Icons.note_add_outlined, size: 18),
+            label: const Text('Add Page'),
+            onPressed: _addNewPage,
+          ),
         ],
       ),
     );
@@ -374,7 +578,7 @@ class _PadScreenState extends State<PadScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Print Preview (${_selectedFont.label})',
+            'Print Preview — Page ${_currentPageIndex + 1} (${_selectedFont.label})',
             style: Theme.of(context).textTheme.labelLarge,
           ),
           const Divider(),

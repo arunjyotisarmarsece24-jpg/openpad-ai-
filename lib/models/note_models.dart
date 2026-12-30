@@ -14,6 +14,16 @@ class InkStroke {
   final Color color;
   final double strokeWidth;
 
+  /// Returns a deep-copied stroke shifted by [delta] with a new [newId].
+  InkStroke copyWithOffset(String newId, Offset delta) {
+    return InkStroke(
+      id: newId,
+      points: points.map((p) => p + delta).toList(),
+      color: color,
+      strokeWidth: strokeWidth,
+    );
+  }
+
   /// Computes the bounding box enclosing all points in this stroke.
   Rect get bounds {
     if (points.isEmpty) return Rect.zero;
@@ -29,6 +39,20 @@ class InkStroke {
     }
     return Rect.fromLTRB(minX, minY, maxX, maxY);
   }
+}
+
+/// A single notebook page holding its own strokes and hidden paperclip notes.
+class PadPage {
+  PadPage({
+    required this.id,
+    List<InkStroke>? strokes,
+    List<PaperclipWord>? paperclips,
+  })  : strokes = strokes ?? [],
+        paperclips = paperclips ?? [];
+
+  final String id;
+  final List<InkStroke> strokes;
+  final List<PaperclipWord> paperclips;
 }
 
 /// A circled/recognized word group that can hold a hidden paperclip note & AI link.
